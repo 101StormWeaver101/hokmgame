@@ -1,0 +1,2962 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Hokm (حکم) — Classic Persian Card Game</title>
+  <meta name="description" content="Play authentic Persian Hokm (حکم) offline in your browser. Features Solo vs. Smart AI (Easy, Medium, Hard), 2–4 Player Pass-and-Play with privacy screens, Kot scoring, Web Audio sound effects, and saved stats.">
+  <style>
+    :root {
+      --felt-center: #0e4a37;
+      --felt-mid: #083024;
+      --felt-edge: #031610;
+      --gold: #d4af37;
+      --gold-light: #f4d97b;
+      --gold-dark: #8a6c18;
+      --panel-bg: rgba(5, 24, 18, 0.94);
+      --panel-border: rgba(212, 175, 55, 0.38);
+      --text-main: #f6f2e7;
+      --text-muted: #a6bfb5;
+      --card-bg: #fffdf8;
+      --suit-red: #c91f2c;
+      --suit-black: #171b24;
+      --team1: #38bdf8;
+      --team2: #fb923c;
+      --danger: #ef4444;
+      --success: #34d399;
+      --card-w: 76px;
+      --card-h: 110px;
+      --trick-card-w: 70px;
+      --trick-card-h: 100px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--felt-edge);
+      color: var(--text-main);
+    }
+
+    /* Persian Felt Table Background */
+    .table-surface {
+      position: relative;
+      width: 100%;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background:
+        radial-gradient(ellipse at 50% 44%, var(--felt-center) 0%, var(--felt-mid) 56%, var(--felt-edge) 100%);
+      overflow: hidden;
+    }
+
+    .table-surface::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.07;
+      background-image:
+        repeating-linear-gradient(45deg, #ffffff 0, #ffffff 1px, transparent 1px, transparent 14px),
+        repeating-linear-gradient(-45deg, #ffffff 0, #ffffff 1px, transparent 1px, transparent 14px);
+    }
+
+    .table-frame {
+      position: absolute;
+      inset: 8px;
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      border-radius: 16px;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* Top HUD */
+    .hud {
+      position: relative;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 14px;
+      background: linear-gradient(180deg, rgba(3, 16, 12, 0.92), rgba(5, 24, 18, 0.78));
+      border-bottom: 1px solid var(--panel-border);
+      backdrop-filter: blur(6px);
+      min-height: 58px;
+    }
+
+    .scoreboard {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(212, 175, 55, 0.28);
+      border-radius: 12px;
+      padding: 5px 10px;
+    }
+
+    .team-score {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 84px;
+    }
+
+    .team-score.right {
+      text-align: right;
+      align-items: flex-end;
+    }
+
+    .team-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .team-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .team-dot.t0 { background: var(--team1); box-shadow: 0 0 6px var(--team1); }
+    .team-dot.t1 { background: var(--team2); box-shadow: 0 0 6px var(--team2); }
+
+    .score-numbers {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .hands-val {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--gold-light);
+    }
+
+    .tricks-pips {
+      display: flex;
+      gap: 2px;
+      margin-top: 1px;
+    }
+
+    .pip {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      transition: all 0.25s ease;
+    }
+
+    .pip.filled.t0 { background: var(--team1); border-color: #bae6fd; box-shadow: 0 0 5px var(--team1); }
+    .pip.filled.t1 { background: var(--team2); border-color: #fed7aa; box-shadow: 0 0 5px var(--team2); }
+
+    .score-divider {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--gold);
+      opacity: 0.7;
+    }
+
+    /* Persistent Hokm Trump Badge */
+    .hokm-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: linear-gradient(135deg, rgba(212, 175, 55, 0.18), rgba(138, 108, 24, 0.25));
+      border: 1.5px solid var(--gold);
+      border-radius: 999px;
+      padding: 5px 14px;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(212, 175, 55, 0.12);
+    }
+
+    .hokm-suit-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--card-bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 19px;
+      line-height: 1;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+    }
+
+    .hokm-suit-icon.red { color: var(--suit-red); }
+    .hokm-suit-icon.black { color: var(--suit-black); }
+    .hokm-suit-icon.pending { color: var(--gold-dark); font-size: 14px; font-weight: 800; }
+
+    .hokm-meta {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+
+    .hokm-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--gold-light);
+      font-weight: 700;
+    }
+
+    .hokm-value {
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--panel-border);
+      background: rgba(0, 0, 0, 0.3);
+      color: var(--gold-light);
+      font-size: 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.18s ease;
+    }
+
+    .icon-btn:hover {
+      background: rgba(212, 175, 55, 0.2);
+      border-color: var(--gold);
+      transform: translateY(-1px);
+    }
+
+    /* Main Arena */
+    .arena {
+      position: relative;
+      z-index: 5;
+      flex: 1;
+      display: grid;
+      grid-template-columns: 112px 1fr 112px;
+      grid-template-rows: 84px 1fr;
+      gap: 4px;
+      padding: 6px 12px 4px;
+      min-height: 0;
+    }
+
+    .seat-top {
+      grid-column: 1 / 4;
+      grid-row: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .seat-left {
+      grid-column: 1;
+      grid-row: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .seat-right {
+      grid-column: 3;
+      grid-row: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .seat-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(4, 20, 15, 0.8);
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      transition: all 0.25s ease;
+      max-width: 100%;
+    }
+
+    .seat-badge.active-turn {
+      border-color: var(--gold-light);
+      box-shadow: 0 0 14px rgba(244, 217, 123, 0.55), inset 0 0 8px rgba(212, 175, 55, 0.22);
+      background: rgba(24, 48, 36, 0.95);
+    }
+
+    .seat-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 96px;
+    }
+
+    .hakem-crown {
+      font-size: 13px;
+      filter: drop-shadow(0 0 4px rgba(244, 217, 123, 0.7));
+    }
+
+    .card-count-pill {
+      font-size: 11px;
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.08);
+      padding: 1px 6px;
+      border-radius: 8px;
+    }
+
+    .mini-hand {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 36px;
+    }
+
+    .mini-card-back {
+      width: 24px;
+      height: 34px;
+      border-radius: 4px;
+      border: 1px solid rgba(244, 217, 123, 0.65);
+      background:
+        repeating-linear-gradient(45deg, #163b5c 0, #163b5c 3px, #0f2942 3px, #0f2942 6px);
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+      margin-left: -14px;
+    }
+
+    .mini-card-back:first-child { margin-left: 0; }
+
+    .mini-hand.vertical {
+      flex-direction: column;
+      height: auto;
+      width: 38px;
+    }
+
+    .mini-hand.vertical .mini-card-back {
+      width: 34px;
+      height: 22px;
+      margin-left: 0;
+      margin-top: -14px;
+    }
+
+    .mini-hand.vertical .mini-card-back:first-child { margin-top: 0; }
+
+    /* Center Table / Trick Pile */
+    .center-table {
+      grid-column: 2;
+      grid-row: 2;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+    }
+
+    .persian-emblem {
+      position: absolute;
+      width: 170px;
+      height: 170px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(212, 175, 55, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .persian-emblem::before {
+      content: "";
+      position: absolute;
+      width: 120px;
+      height: 120px;
+      border: 1px solid rgba(212, 175, 55, 0.14);
+      transform: rotate(45deg);
+    }
+
+    .persian-emblem span {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 46px;
+      color: rgba(212, 175, 55, 0.13);
+      letter-spacing: 2px;
+    }
+
+    .trick-grid {
+      position: relative;
+      width: 240px;
+      height: 220px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .trick-slot {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+
+    .trick-slot.pos-top    { top: 0; left: 50%; transform: translateX(-50%); z-index: 2; }
+    .trick-slot.pos-bottom { bottom: 0; left: 50%; transform: translateX(-50%); z-index: 4; }
+    .trick-slot.pos-left   { left: 0; top: 50%; transform: translateY(-50%); z-index: 3; }
+    .trick-slot.pos-right  { right: 0; top: 50%; transform: translateY(-50%); z-index: 3; }
+
+    .trick-slot.winning-card .card {
+      box-shadow: 0 0 0 2.5px var(--gold-light), 0 8px 22px rgba(244, 217, 123, 0.45);
+    }
+
+    .trick-slot.sweep-top    { transform: translate(-50%, -140px) scale(0.55); opacity: 0; }
+    .trick-slot.sweep-bottom { transform: translate(-50%, 140px) scale(0.55); opacity: 0; }
+    .trick-slot.sweep-left   { transform: translate(-160px, -50%) scale(0.55); opacity: 0; }
+    .trick-slot.sweep-right  { transform: translate(160px, -50%) scale(0.55); opacity: 0; }
+
+    .trick-player-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: rgba(3, 18, 13, 0.85);
+      border: 1px solid rgba(212, 175, 55, 0.3);
+      color: var(--text-main);
+      white-space: nowrap;
+    }
+
+    .status-banner {
+      position: relative;
+      z-index: 8;
+      margin-top: 6px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(4, 20, 15, 0.84);
+      border: 1px solid rgba(212, 175, 55, 0.35);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--gold-light);
+      text-align: center;
+      max-width: 94%;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    .toast-callout {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.9);
+      z-index: 15;
+      padding: 6px 16px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--gold-dark), var(--gold));
+      color: #161206;
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.4px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+    }
+
+    .toast-callout.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
+    /* Bottom Player Dock */
+    .player-dock {
+      position: relative;
+      z-index: 15;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 6px 10px 12px;
+      background: linear-gradient(0deg, rgba(3, 15, 11, 0.94) 0%, rgba(5, 24, 18, 0.72) 78%, transparent 100%);
+    }
+
+    .dock-header {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hide-hand-btn {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(212, 175, 55, 0.45);
+      background: rgba(212, 175, 55, 0.14);
+      color: var(--gold-light);
+      cursor: pointer;
+    }
+
+    .hand-container {
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      width: 100%;
+      max-width: 920px;
+      min-height: calc(var(--card-h) + 18px);
+      padding: 12px 8px 2px;
+    }
+
+    /* Playing Cards */
+    .card {
+      position: relative;
+      width: var(--card-w);
+      height: var(--card-h);
+      border-radius: 9px;
+      background: var(--card-bg);
+      border: 1px solid #d5cebe;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.42), inset 0 0 0 2px #fffdf8;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 5px 6px;
+      flex-shrink: 0;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, filter 0.18s ease;
+    }
+
+    .card.trick-size {
+      width: var(--trick-card-w);
+      height: var(--trick-card-h);
+      animation: cardPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes cardPop {
+      from { transform: scale(0.76) translateY(-10px); opacity: 0.4; }
+      to   { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .card.red { color: var(--suit-red); }
+    .card.black { color: var(--suit-black); }
+
+    .card.is-trump {
+      border-color: #d4af37;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 0 0 1.5px rgba(212, 175, 55, 0.45);
+    }
+
+    .trump-star {
+      position: absolute;
+      top: 4px;
+      right: 5px;
+      font-size: 10px;
+      color: var(--gold-dark);
+      line-height: 1;
+    }
+
+    .card-corner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 0.98;
+      width: 18px;
+    }
+
+    .card-corner.bottom {
+      align-self: flex-end;
+      transform: rotate(180deg);
+    }
+
+    .card-rank {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.6px;
+    }
+
+    .card-suit-sm {
+      font-size: 13px;
+    }
+
+    .card-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .card-suit-lg {
+      font-size: 34px;
+      line-height: 1;
+    }
+
+    .card-court-badge {
+      width: 36px;
+      height: 46px;
+      border-radius: 6px;
+      border: 1.5px solid rgba(212, 175, 55, 0.65);
+      background: linear-gradient(180deg, rgba(212, 175, 55, 0.14), rgba(212, 175, 55, 0.04));
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: Georgia, serif;
+      font-weight: 800;
+      font-size: 17px;
+      line-height: 1;
+    }
+
+    .card-court-badge span {
+      font-size: 15px;
+      margin-top: 1px;
+    }
+
+    .card.back {
+      background:
+        radial-gradient(circle at 50% 50%, rgba(212, 175, 55, 0.28) 0%, transparent 48%),
+        repeating-linear-gradient(45deg, #123656 0, #123656 5px, #0b2238 5px, #0b2238 10px);
+      border: 2px solid var(--gold);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Hand Overlap & Interactive States */
+    .hand-container .card {
+      margin-left: -18px;
+    }
+
+    .hand-container .card:first-child {
+      margin-left: 0;
+    }
+
+    .hand-container .card.playable {
+      cursor: pointer;
+    }
+
+    .hand-container .card.playable:hover,
+    .hand-container .card.playable:focus-visible {
+      transform: translateY(-18px) scale(1.05);
+      z-index: 30;
+      box-shadow: 0 12px 24px rgba(0, 0, 0, 0.55), 0 0 0 2.5px var(--gold-light);
+      outline: none;
+    }
+
+    .hand-container .card.playable:active {
+      transform: translateY(-12px) scale(1.02);
+    }
+
+    .hand-container .card.illegal {
+      filter: brightness(0.56) saturate(0.55);
+      transform: translateY(6px);
+      cursor: not-allowed;
+    }
+
+    .hand-container .card.locked-neutral {
+      cursor: default;
+    }
+
+    /* Overlays & Modals */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(2, 12, 9, 0.82);
+      backdrop-filter: blur(6px);
+    }
+
+    .overlay.show {
+      display: flex;
+    }
+
+    /* Floating non-blocking overlay for Pick Hokm so Hakem sees their 5 cards at bottom */
+    .hokm-picker-layer {
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 45;
+      display: none;
+      width: min(94vw, 430px);
+    }
+
+    .hokm-picker-layer.show {
+      display: block;
+    }
+
+    .modal-card {
+      width: min(94vw, 540px);
+      max-height: 92dvh;
+      overflow-y: auto;
+      background: var(--panel-bg);
+      border: 1.5px solid var(--gold);
+      border-radius: 20px;
+      padding: 22px 22px 20px;
+      box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72), inset 0 0 30px rgba(212, 175, 55, 0.06);
+    }
+
+    .modal-card.compact {
+      width: min(94vw, 420px);
+      text-align: center;
+    }
+
+    .title-block {
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .persian-logo {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 38px;
+      font-weight: 800;
+      background: linear-gradient(180deg, #fff2be 0%, #d4af37 65%, #9a7619 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.1;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .section-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.9px;
+      color: var(--gold-light);
+      margin: 14px 0 8px;
+    }
+
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .option-btn {
+      padding: 10px 10px;
+      border-radius: 12px;
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-main);
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.18s ease;
+    }
+
+    .option-btn:hover {
+      border-color: rgba(212, 175, 55, 0.55);
+      background: rgba(212, 175, 55, 0.09);
+    }
+
+    .option-btn.selected {
+      border-color: var(--gold-light);
+      background: rgba(212, 175, 55, 0.2);
+      box-shadow: 0 0 12px rgba(212, 175, 55, 0.25);
+    }
+
+    .option-btn .opt-title {
+      font-size: 13px;
+      font-weight: 700;
+      display: block;
+    }
+
+    .option-btn .opt-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      display: block;
+      margin-top: 2px;
+    }
+
+    .pill-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .pill-btn {
+      flex: 1;
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .pill-btn.selected {
+      border-color: var(--gold-light);
+      background: rgba(212, 175, 55, 0.22);
+      color: var(--gold-light);
+    }
+
+    .seats-preview {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .seat-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 9px;
+      padding: 5px 8px;
+    }
+
+    .seat-input-wrap input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+    }
+
+    .seat-tag {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 5px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+
+    .seat-tag.human { background: rgba(52, 211, 153, 0.2); color: #6ee7b7; }
+    .seat-tag.ai    { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+
+    .primary-btn {
+      width: 100%;
+      padding: 13px 18px;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #e7c65a 0%, #c69a24 100%);
+      color: #151004;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(212, 175, 55, 0.32);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+
+    .primary-btn:hover {
+      filter: brightness(1.07);
+      transform: translateY(-1px);
+    }
+
+    .secondary-btn {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--panel-border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .secondary-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .resume-box {
+      margin-bottom: 14px;
+      padding: 12px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(212, 175, 55, 0.14));
+      border: 1px solid rgba(212, 175, 55, 0.55);
+      display: none;
+    }
+
+    .resume-box.show { display: block; }
+
+    .resume-info {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .stats-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .stat-cell {
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 10px;
+      padding: 7px 4px;
+      text-align: center;
+    }
+
+    .stat-num {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--gold-light);
+    }
+
+    .stat-lbl {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Suit Picker Buttons */
+    .suit-picker-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .suit-pick-btn {
+      padding: 12px 6px;
+      border-radius: 12px;
+      border: 1.5px solid rgba(212, 175, 55, 0.45);
+      background: var(--card-bg);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .suit-pick-btn:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 8px 18px rgba(212, 175, 55, 0.35);
+    }
+
+    .suit-pick-btn .sym { font-size: 30px; line-height: 1; }
+    .suit-pick-btn .en  { font-size: 11px; font-weight: 800; }
+    .suit-pick-btn .fa  { font-size: 11px; opacity: 0.78; }
+    .suit-pick-btn.red  { color: var(--suit-red); }
+    .suit-pick-btn.black { color: var(--suit-black); }
+
+    /* Privacy Curtain for Pass-and-Play */
+    .privacy-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at center, #0a3527 0%, #03130e 100%);
+    }
+
+    .privacy-overlay.show {
+      display: flex;
+    }
+
+    .privacy-card {
+      width: min(92vw, 400px);
+      text-align: center;
+      padding: 30px 24px;
+      border-radius: 22px;
+      background: rgba(5, 22, 16, 0.92);
+      border: 2px solid var(--gold);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+    }
+
+    .privacy-icon {
+      font-size: 44px;
+      margin-bottom: 10px;
+    }
+
+    .privacy-player {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--gold-light);
+      margin: 6px 0;
+    }
+
+    .privacy-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 20px;
+    }
+
+    /* Hakem Ace Deal Stage */
+    .ace-deal-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin: 14px 0;
+    }
+
+    .ace-seat-box {
+      background: rgba(0, 0, 0, 0.3);
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      min-height: 124px;
+      justify-content: space-between;
+    }
+
+    .ace-seat-box.winner {
+      border-color: var(--gold-light);
+      background: rgba(212, 175, 55, 0.16);
+      box-shadow: 0 0 18px rgba(244, 217, 123, 0.3);
+    }
+
+    /* Summary Badges */
+    .kot-banner {
+      display: inline-block;
+      margin: 8px 0;
+      padding: 6px 16px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      color: #fff;
+      font-weight: 900;
+      font-size: 14px;
+      letter-spacing: 0.6px;
+      box-shadow: 0 4px 16px rgba(239, 68, 68, 0.45);
+    }
+
+    .rules-list {
+      text-align: left;
+      font-size: 13px;
+      line-height: 1.55;
+      color: #dce7e2;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin: 12px 0 18px;
+    }
+
+    .rules-list strong { color: var(--gold-light); }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    /* Responsive Mobile Adjustments */
+    @media (max-width: 680px) {
+      :root {
+        --card-w: 58px;
+        --card-h: 84px;
+        --trick-card-w: 56px;
+        --trick-card-h: 82px;
+      }
+
+      .hud {
+        padding: 6px 8px;
+        gap: 6px;
+        min-height: 52px;
+      }
+
+      .scoreboard {
+        padding: 4px 7px;
+        gap: 6px;
+      }
+
+      .team-score { min-width: 66px; }
+      .team-label { font-size: 10px; }
+      .hands-val { font-size: 14px; }
+      .pip { width: 5px; height: 5px; }
+
+      .hokm-badge {
+        padding: 4px 9px;
+        gap: 6px;
+      }
+      .hokm-suit-icon { width: 24px; height: 24px; font-size: 16px; }
+      .hokm-title { font-size: 9px; }
+      .hokm-value { font-size: 11px; }
+
+      .icon-btn { width: 32px; height: 32px; font-size: 14px; }
+
+      .arena {
+        grid-template-columns: 78px 1fr 78px;
+        grid-template-rows: 66px 1fr;
+        padding: 4px 6px 2px;
+      }
+
+      .seat-badge { padding: 4px 7px; font-size: 10.5px; }
+      .seat-name { max-width: 58px; }
+      .mini-hand { height: 26px; }
+      .mini-card-back { width: 18px; height: 25px; margin-left: -11px; }
+      .mini-hand.vertical .mini-card-back { width: 25px; height: 17px; margin-top: -11px; }
+
+      .trick-grid { width: 184px; height: 176px; }
+      .persian-emblem { width: 126px; height: 126px; }
+      .persian-emblem::before { width: 88px; height: 88px; }
+      .persian-emblem span { font-size: 34px; }
+
+      .status-banner { font-size: 11.5px; padding: 5px 11px; }
+
+      /* Clean 2-row wrapping hand on mobile for effortless, accurate tapping */
+      .hand-container {
+        flex-wrap: wrap;
+        gap: 4px 0;
+        padding: 6px 4px 2px;
+        min-height: 152px;
+        align-content: flex-end;
+      }
+
+      .hand-container .card {
+        margin-left: -10px;
+      }
+
+      .hand-container .card:first-child,
+      .hand-container .card.row-start {
+        margin-left: 0;
+      }
+
+      .card { padding: 4px 4px; border-radius: 7px; }
+      .card-rank { font-size: 13px; }
+      .card-suit-sm { font-size: 11px; }
+      .card-suit-lg { font-size: 26px; }
+      .card-court-badge { width: 28px; height: 36px; font-size: 14px; }
+      .card-court-badge span { font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="table-surface">
+    <div class="table-frame"></div>
+
+    <!-- TOP HUD -->
+    <header class="hud">
+      <div class="scoreboard" aria-label="Live Scoreboard">
+        <div class="team-score">
+          <div class="team-label"><span class="team-dot t0"></span><span id="hudTeam0Name">Team 1</span></div>
+          <div class="score-numbers">
+            <span>Hands <strong class="hands-val" id="hudHands0">0</strong>/7</span>
+          </div>
+          <div class="tricks-pips" id="pips0" title="Tricks won this hand (out of 7)"></div>
+        </div>
+
+        <div class="score-divider">VS</div>
+
+        <div class="team-score right">
+          <div class="team-label"><span id="hudTeam1Name">Team 2</span><span class="team-dot t1"></span></div>
+          <div class="score-numbers">
+            <span><strong class="hands-val" id="hudHands1">0</strong>/7 Hands</span>
+          </div>
+          <div class="tricks-pips" id="pips1" title="Tricks won this hand (out of 7)"></div>
+        </div>
+      </div>
+
+      <!-- Persistent Hokm Trump Badge -->
+      <div class="hokm-badge" id="hokmBadge" aria-live="polite">
+        <div class="hokm-suit-icon pending" id="hokmSuitIcon">?</div>
+        <div class="hokm-meta">
+          <span class="hokm-title">Hokm · حکم</span>
+          <span class="hokm-value" id="hokmSuitText">Not Set</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button class="icon-btn" id="btnSound" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+        <button class="icon-btn" id="btnRules" title="How to Play" aria-label="How to Play">?</button>
+        <button class="icon-btn" id="btnMenu" title="Main Menu" aria-label="Main Menu">☰</button>
+      </div>
+    </header>
+
+    <!-- MAIN TABLE ARENA -->
+    <main class="arena">
+      <!-- Top Seat (Partner) -->
+      <section class="seat-top">
+        <div class="seat-badge" id="badgeTop">
+          <span class="team-dot" id="dotTop"></span>
+          <span class="seat-name" id="nameTop">Partner</span>
+          <span class="hakem-crown" id="crownTop" style="display:none" title="Hakem">👑</span>
+          <span class="card-count-pill" id="countTop">0</span>
+        </div>
+        <div class="mini-hand" id="miniTop"></div>
+      </section>
+
+      <!-- Left Seat -->
+      <section class="seat-left">
+        <div class="seat-badge" id="badgeLeft">
+          <span class="team-dot" id="dotLeft"></span>
+          <span class="seat-name" id="nameLeft">West</span>
+          <span class="hakem-crown" id="crownLeft" style="display:none" title="Hakem">👑</span>
+          <span class="card-count-pill" id="countLeft">0</span>
+        </div>
+        <div class="mini-hand vertical" id="miniLeft"></div>
+      </section>
+
+      <!-- Center Trick Pile -->
+      <section class="center-table">
+        <div class="toast-callout" id="toastCallout">Buresh!</div>
+        <div class="persian-emblem"><span>حکم</span></div>
+        <div class="trick-grid" id="trickGrid"></div>
+        <div class="status-banner" id="statusBanner">Welcome to Persian Hokm</div>
+      </section>
+
+      <!-- Right Seat -->
+      <section class="seat-right">
+        <div class="seat-badge" id="badgeRight">
+          <span class="team-dot" id="dotRight"></span>
+          <span class="seat-name" id="nameRight">East</span>
+          <span class="hakem-crown" id="crownRight" style="display:none" title="Hakem">👑</span>
+          <span class="card-count-pill" id="countRight">0</span>
+        </div>
+        <div class="mini-hand vertical" id="miniRight"></div>
+      </section>
+    </main>
+
+    <!-- BOTTOM PLAYER DOCK -->
+    <footer class="player-dock">
+      <div class="dock-header">
+        <div class="seat-badge" id="badgeBottom">
+          <span class="team-dot" id="dotBottom"></span>
+          <span class="seat-name" id="nameBottom">You</span>
+          <span class="hakem-crown" id="crownBottom" style="display:none" title="Hakem">👑</span>
+          <span class="card-count-pill" id="countBottom">0</span>
+        </div>
+        <button class="hide-hand-btn" id="btnHideHand" style="display:none">Hide Hand</button>
+      </div>
+      <div class="hand-container" id="playerHand" aria-label="Your Hand"></div>
+    </footer>
+  </div>
+
+  <!-- FLOATING PICK HOKM PANEL (keeps Hakem's 5 cards visible below!) -->
+  <div class="hokm-picker-layer" id="hokmPickerLayer">
+    <div class="modal-card compact">
+      <div style="font-size:12px;color:var(--gold-light);font-weight:800;letter-spacing:0.8px;text-transform:uppercase;">
+        👑 You Are The Hakem (حاکم)
+      </div>
+      <h2 style="font-size:18px;margin-top:4px;">Choose the Hokm (Trump Suit)</h2>
+      <p style="font-size:12px;color:var(--text-muted);margin-top:4px;">
+        Inspect your 5 cards below and declare trump for this hand.
+      </p>
+      <div class="suit-picker-grid">
+        <button class="suit-pick-btn black" data-suit="S">
+          <span class="sym">♠</span><span class="en">Spades</span><span class="fa">پیک</span>
+        </button>
+        <button class="suit-pick-btn red" data-suit="H">
+          <span class="sym">♥</span><span class="en">Hearts</span><span class="fa">دل</span>
+        </button>
+        <button class="suit-pick-btn red" data-suit="D">
+          <span class="sym">♦</span><span class="en">Diamonds</span><span class="fa">خشت</span>
+        </button>
+        <button class="suit-pick-btn black" data-suit="C">
+          <span class="sym">♣</span><span class="en">Clubs</span><span class="fa">گشنیز</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PASS-AND-PLAY PRIVACY SCREEN -->
+  <div class="privacy-overlay" id="privacyOverlay">
+    <div class="privacy-card">
+      <div class="privacy-icon">🎴</div>
+      <div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);font-weight:700;">
+        Pass The Device To
+      </div>
+      <div class="privacy-player" id="privacyPlayerName">Player 2</div>
+      <div class="privacy-sub" id="privacySubText">Team 2 · Make sure other players look away</div>
+      <button class="primary-btn" id="btnRevealHand">Tap to Reveal Hand</button>
+    </div>
+  </div>
+
+  <!-- FIND HAKEM (FIRST ACE) OVERLAY -->
+  <div class="overlay" id="hakemOverlay">
+    <div class="modal-card compact">
+      <div style="font-size:12px;color:var(--gold-light);font-weight:800;letter-spacing:0.8px;text-transform:uppercase;">
+        First Round Deal
+      </div>
+      <h2 style="font-size:20px;margin-top:4px;">Finding the Hakem (حاکم)</h2>
+      <p style="font-size:12px;color:var(--text-muted);margin-top:4px;" id="hakemDealStatus">
+        Dealing face-up cards — first player to receive an Ace becomes Hakem!
+      </p>
+      <div class="ace-deal-grid" id="aceDealGrid"></div>
+      <button class="secondary-btn" id="btnSkipHakem">Fast Forward to Ace</button>
+    </div>
+  </div>
+
+  <!-- HAND SUMMARY OVERLAY -->
+  <div class="overlay" id="handSummaryOverlay">
+    <div class="modal-card compact">
+      <div style="font-size:12px;color:var(--gold-light);font-weight:800;letter-spacing:0.8px;text-transform:uppercase;" id="summaryHandNum">
+        Hand 1 Complete
+      </div>
+      <h2 style="font-size:22px;margin-top:6px;" id="summaryTitle">Team 1 Wins the Hand!</h2>
+      <div id="summaryKotWrap"></div>
+      <p style="font-size:13px;color:var(--text-muted);margin:10px 0 14px;" id="summaryDetails"></p>
+      <div style="display:flex;justify-content:center;gap:24px;margin-bottom:16px;padding:10px;background:rgba(0,0,0,0.28);border-radius:12px;">
+        <div>
+          <div style="font-size:11px;color:var(--team1);font-weight:700;" id="sumT0Lbl">Team 1</div>
+          <div style="font-size:24px;font-weight:800;color:var(--gold-light);" id="sumT0Val">1 / 7</div>
+        </div>
+        <div style="align-self:center;color:var(--text-muted);font-weight:700;">—</div>
+        <div>
+          <div style="font-size:11px;color:var(--team2);font-weight:700;" id="sumT1Lbl">Team 2</div>
+          <div style="font-size:24px;font-weight:800;color:var(--gold-light);" id="sumT1Val">0 / 7</div>
+        </div>
+      </div>
+      <p style="font-size:12px;color:var(--gold-light);margin-bottom:14px;" id="summaryNextHakem"></p>
+      <button class="primary-btn" id="btnNextHand">Deal Next Hand</button>
+    </div>
+  </div>
+
+  <!-- MATCH VICTORY OVERLAY -->
+  <div class="overlay" id="matchEndOverlay">
+    <div class="modal-card compact">
+      <div style="font-size:44px;margin-bottom:6px;">🏆</div>
+      <div style="font-size:12px;color:var(--gold-light);font-weight:800;letter-spacing:1px;text-transform:uppercase;">
+        Match Complete
+      </div>
+      <h2 style="font-size:24px;margin-top:6px;" id="matchWinnerTitle">Team 1 Wins!</h2>
+      <p style="font-size:13px;color:var(--text-muted);margin:8px 0 16px;" id="matchWinnerSub"></p>
+      <div class="btn-row">
+        <button class="primary-btn" id="btnPlayAgain">Play Again</button>
+        <button class="secondary-btn" id="btnMatchToMenu">Main Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- START SCREEN / MAIN MENU OVERLAY -->
+  <div class="overlay show" id="menuOverlay">
+    <div class="modal-card">
+      <div class="title-block">
+        <div class="persian-logo">حکم · HOKM</div>
+        <div class="subtitle">Authentic Persian 4-Player Trick-Taking Card Game · 100% Offline</div>
+      </div>
+
+      <!-- Resume Saved Match Banner -->
+      <div class="resume-box" id="resumeBox">
+        <div style="font-size:13px;font-weight:800;color:var(--gold-light);margin-bottom:3px;">
+          Saved Match In Progress
+        </div>
+        <div class="resume-info" id="resumeInfo">Hands 2–1 · Solo vs. AI (Medium)</div>
+        <div class="btn-row" style="margin-top:6px;">
+          <button class="primary-btn" id="btnResumeMatch" style="padding:9px 12px;font-size:13px;">Resume Match</button>
+          <button class="secondary-btn" id="btnDiscardSave" style="padding:9px 12px;font-size:12px;width:auto;">Discard</button>
+        </div>
+      </div>
+
+      <div class="section-label">1. Select Player Mode</div>
+      <div class="mode-grid" id="modeGrid">
+        <button class="option-btn selected" data-mode="solo">
+          <span class="opt-title">Solo vs. AI</span>
+          <span class="opt-sub">1 Human + 3 AI bots</span>
+        </button>
+        <button class="option-btn" data-mode="pnp2">
+          <span class="opt-title">2P Pass &amp; Play</span>
+          <span class="opt-sub">2 Humans + 2 AI bots</span>
+        </button>
+        <button class="option-btn" data-mode="pnp3">
+          <span class="opt-title">3P Pass &amp; Play</span>
+          <span class="opt-sub">3 Humans + 1 AI bot</span>
+        </button>
+        <button class="option-btn" data-mode="pnp4">
+          <span class="opt-title">4P Pass &amp; Play</span>
+          <span class="opt-sub">4 Humans, same device</span>
+        </button>
+      </div>
+
+      <!-- 2P Team Configuration -->
+      <div id="twoPlayerTeamRow" style="display:none;margin-top:8px;">
+        <div class="pill-row">
+          <button class="pill-btn selected" id="btn2POpponents" data-p2team="opponents">2P: Opponents</button>
+          <button class="pill-btn" id="btn2PPartners" data-p2team="partners">2P: Partners</button>
+        </div>
+      </div>
+
+      <div class="section-label">2. AI Difficulty</div>
+      <div class="pill-row" id="diffRow">
+        <button class="pill-btn" data-diff="easy">Easy</button>
+        <button class="pill-btn selected" data-diff="medium">Medium</button>
+        <button class="pill-btn" data-diff="hard">Hard</button>
+      </div>
+
+      <div class="section-label">3. Table Seats (Team 1: South &amp; North · Team 2: West &amp; East)</div>
+      <div class="seats-preview" id="seatsPreview"></div>
+
+      <div class="btn-row" style="margin-top:16px;">
+        <button class="primary-btn" id="btnStartGame">Deal &amp; Start Match</button>
+      </div>
+      <div class="btn-row" style="margin-top:8px;">
+        <button class="secondary-btn" id="btnMenuRules">How to Play Hokm</button>
+        <button class="secondary-btn" id="btnResetStats" style="width:auto;white-space:nowrap;">Reset Stats</button>
+      </div>
+
+      <!-- Saved Lifetime Stats -->
+      <div class="stats-strip" aria-label="Lifetime Statistics">
+        <div class="stat-cell">
+          <div class="stat-num" id="statMatches">0/0</div>
+          <div class="stat-lbl">Matches Won</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-num" id="statHands">0</div>
+          <div class="stat-lbl">Hands Won</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-num" id="statKots">0</div>
+          <div class="stat-lbl">Kots (کت)</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-num" id="statStreak">0</div>
+          <div class="stat-lbl">Best Streak</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RULES MODAL -->
+  <div class="overlay" id="rulesOverlay">
+    <div class="modal-card">
+      <div style="text-align:center;">
+        <div style="font-size:12px;color:var(--gold-light);font-weight:800;letter-spacing:0.8px;text-transform:uppercase;">Official Guide</div>
+        <h2 style="font-size:21px;margin-top:4px;">How to Play Hokm (حکم)</h2>
+      </div>
+      <div class="rules-list">
+        <div><strong>Teams:</strong> 4 players form 2 partnerships sitting across from each other — <strong>Team 1 (South &amp; North)</strong> vs. <strong>Team 2 (West &amp; East)</strong>.</div>
+        <div><strong>Finding the Hakem (حاکم):</strong> In the first hand, cards are dealt face-up one by one. The first player dealt an <strong>Ace</strong> becomes the Hakem (Ruler).</div>
+        <div><strong>Picking Hokm (Trump):</strong> The Hakem is dealt <strong>5 cards</strong> first and chooses the Trump suit (♠ ♥ ♦ ♣). The remaining cards are then dealt so everyone holds 13 cards.</div>
+        <div><strong>Trick-Taking:</strong> The Hakem leads the first trick. Players <strong>must follow the lead suit</strong> if able (illegal cards are automatically locked). If void in the lead suit, you may play a trump card to cut (<strong>Buresh / برش</strong>) or discard any card. Highest trump wins; otherwise highest card of the lead suit wins.</div>
+        <div><strong>Scoring &amp; Kot (کت):</strong> First team to win <strong>7 tricks</strong> wins the hand (+1 point). Winning all 7 tricks while opponents have 0 is a <strong>Kot (+2 points)</strong>. If the <em>Hakem's team</em> gets Kot'd, opponents earn <strong>3 points (Hakem Kot)</strong>!</div>
+        <div><strong>Match Victory:</strong> If the Hakem's team wins the hand, the same Hakem remains; if they lose, Hakem rotates to the next seat. First team to reach <strong>7 hand points</strong> wins the match!</div>
+      </div>
+      <button class="primary-btn" id="btnCloseRules">Got It</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =========================================================
+         CONSTANTS & PERSIAN HOKM METADATA
+      ========================================================= */
+      const SUITS = {
+        S: { code: 'S', sym: '♠', name: 'Spades',   fa: 'پیک',   color: 'black' },
+        H: { code: 'H', sym: '♥', name: 'Hearts',   fa: 'دل',    color: 'red'   },
+        C: { code: 'C', sym: '♣', name: 'Clubs',    fa: 'گشنیز', color: 'black' },
+        D: { code: 'D', sym: '♦', name: 'Diamonds', fa: 'خشت',   color: 'red'   }
+      };
+      const SUIT_ORDER = ['S', 'H', 'C', 'D'];
+      const RANKS = [
+        { val: 2,  label: '2'  },
+        { val: 3,  label: '3'  },
+        { val: 4,  label: '4'  },
+        { val: 5,  label: '5'  },
+        { val: 6,  label: '6'  },
+        { val: 7,  label: '7'  },
+        { val: 8,  label: '8'  },
+        { val: 9,  label: '9'  },
+        { val: 10, label: '10' },
+        { val: 11, label: 'J'  },
+        { val: 12, label: 'Q'  },
+        { val: 13, label: 'K'  },
+        { val: 14, label: 'A'  }
+      ];
+
+      const STORAGE_KEYS = {
+        SAVE:  'hokm_saved_match_v1',
+        STATS: 'hokm_stats_v1',
+        PREFS: 'hokm_prefs_v1'
+      };
+
+      const DEFAULT_AI_NAMES = ['Rostam', 'Sohrab', 'Shirin', 'Darius'];
+      const SEAT_DIRECTIONS = ['South', 'West', 'North', 'East'];
+
+      /* =========================================================
+         WEB AUDIO API SYNTHESIZER (ZERO EXTERNAL FILES)
+      ========================================================= */
+      const AudioFX = (() => {
+        let ctx = null;
+        let muted = false;
+
+        function init() {
+          if (muted) return null;
+          try {
+            if (!ctx) {
+              const AC = window.AudioContext || window.webkitAudioContext;
+              if (!AC) return null;
+              ctx = new AC();
+            }
+            if (ctx.state === 'suspended') ctx.resume();
+            return ctx;
+          } catch (_) {
+            return null;
+          }
+        }
+
+        function noiseBurst(duration, filterFreq, gainVal, type = 'bandpass') {
+          const ac = init();
+          if (!ac) return;
+          const now = ac.currentTime;
+          const bufferSize = Math.max(1, Math.floor(ac.sampleRate * duration));
+          const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.8);
+          }
+          const src = ac.createBufferSource();
+          src.buffer = buffer;
+
+          const filter = ac.createBiquadFilter();
+          filter.type = type;
+          filter.frequency.setValueAtTime(filterFreq, now);
+
+          const gain = ac.createGain();
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(ac.destination);
+          src.start(now);
+        }
+
+        function tone(freq, startOffset, duration, type = 'triangle', peakGain = 0.14, slideTo = null) {
+          const ac = init();
+          if (!ac) return;
+          const now = ac.currentTime + startOffset;
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (slideTo) {
+            osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+          }
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(peakGain, now + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        }
+
+        return {
+          setMuted(v) { muted = !!v; },
+          isMuted() { return muted; },
+          dealSnap() {
+            noiseBurst(0.055, 2400, 0.22, 'highpass');
+            tone(520, 0, 0.035, 'triangle', 0.06, 220);
+          },
+          cardSlap() {
+            noiseBurst(0.07, 1100, 0.25, 'bandpass');
+            tone(175, 0, 0.065, 'sine', 0.16, 72);
+          },
+          trumpCut() {
+            // Deep resonant Buresh thud + golden metallic shimmer
+            tone(135, 0, 0.19, 'sine', 0.28, 48);
+            noiseBurst(0.11, 700, 0.28, 'lowpass');
+            tone(660, 0.02, 0.22, 'triangle', 0.09, 880);
+          },
+          hokmDeclare() {
+            tone(440, 0, 0.22, 'triangle', 0.14);
+            tone(659.25, 0.08, 0.34, 'sine', 0.16);
+          },
+          trickWin() {
+            tone(523.25, 0.0,  0.16, 'triangle', 0.12);
+            tone(659.25, 0.08, 0.18, 'triangle', 0.13);
+            tone(783.99, 0.16, 0.28, 'sine',     0.14);
+          },
+          handWin() {
+            const notes = [440, 554.37, 659.25, 880];
+            notes.forEach((f, idx) => tone(f, idx * 0.09, 0.32, 'triangle', 0.14));
+          },
+          kotFanfare() {
+            // Grand triumphant fanfare for Kot / Hakem Kot
+            const seq = [
+              [523.25, 0.00, 0.22],
+              [659.25, 0.10, 0.22],
+              [783.99, 0.20, 0.24],
+              [1046.5, 0.32, 0.55],
+              [783.99, 0.32, 0.50],
+              [659.25, 0.32, 0.50]
+            ];
+            seq.forEach(([f, off, dur]) => tone(f, off, dur, 'sawtooth', 0.075));
+            tone(1046.5, 0.32, 0.6, 'triangle', 0.15);
+          }
+        };
+      })();
+
+      /* =========================================================
+         STORAGE HELPERS
+      ========================================================= */
+      function loadJSON(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (_) {
+          return fallback;
+        }
+      }
+
+      function saveJSON(key, data) {
+        try {
+          localStorage.setItem(key, JSON.stringify(data));
+        } catch (_) {}
+      }
+
+      function removeStorage(key) {
+        try {
+          localStorage.removeItem(key);
+        } catch (_) {}
+      }
+
+      function getDefaultStats() {
+        return {
+          matchesPlayed: 0,
+          matchesWon: 0,
+          handsPlayed: 0,
+          handsWon: 0,
+          kotsScored: 0,
+          hakemKotsScored: 0,
+          currentStreak: 0,
+          bestStreak: 0
+        };
+      }
+
+      let stats = Object.assign(getDefaultStats(), loadJSON(STORAGE_KEYS.STATS, {}));
+      let prefs = Object.assign({ mode: 'solo', diff: 'medium', p2Team: 'opponents', muted: false }, loadJSON(STORAGE_KEYS.PREFS, {}));
+      AudioFX.setMuted(prefs.muted);
+
+      /* =========================================================
+         TIMER MANAGER (PREVENTS STALE CALLBACKS ON RESET)
+      ========================================================= */
+      let activeTimers = [];
+      function schedule(fn, ms) {
+        const id = setTimeout(() => {
+          activeTimers = activeTimers.filter(t => t !== id);
+          fn();
+        }, ms);
+        activeTimers.push(id);
+        return id;
+      }
+      function clearAllTimers() {
+        activeTimers.forEach(clearTimeout);
+        activeTimers = [];
+      }
+
+      /* =========================================================
+         GAME STATE
+      ========================================================= */
+      let G = null;
+      let aceDealState = null;
+
+      function createFreshMatch(config) {
+        return {
+          mode: config.mode,
+          difficulty: config.difficulty,
+          p2Team: config.p2Team,
+          players: config.players, // [{ seat, name, isHuman, team }]
+          humanCount: config.players.filter(p => p.isHuman).length,
+          phase: 'FIND_HAKEM', // FIND_HAKEM | PICK_HOKM | PLAYING | TRICK_END | HAND_END | MATCH_END
+          handNumber: 1,
+          hakem: 0,
+          trump: null,
+          deck: [],
+          hands: [[], [], [], []],
+          turn: 0,
+          leadSeat: 0,
+          trick: [], // [{ seat, card, isCut }]
+          tricksWon: [0, 0],
+          handScores: [0, 0],
+          playedCards: [],
+          voidSuits: [{}, {}, {}, {}],
+          viewerSeat: config.players.findIndex(p => p.isHuman) >= 0 ? config.players.findIndex(p => p.isHuman) : 0,
+          revealedSeat: null, // For Pass-and-Play privacy
+          handHidden: false,
+          matchRecorded: false
+        };
+      }
+
+      /* =========================================================
+         DECK & CARD UTILITIES
+      ========================================================= */
+      function buildDeck() {
+        const deck = [];
+        for (const s of SUIT_ORDER) {
+          for (const r of RANKS) {
+            deck.push({ id: `${r.label}${s}`, suit: s, val: r.val, label: r.label });
+          }
+        }
+        return deck;
+      }
+
+      function shuffle(arr) {
+        const a = arr.slice();
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+      }
+
+      function sortHand(cards, trump) {
+        // Place trump suit first (if chosen), then alternate black/red for crisp visual separation
+        let order = ['S', 'H', 'C', 'D'];
+        if (trump) {
+          const rest = order.filter(s => s !== trump);
+          // Try to keep alternating color after trump
+          const trumpColor = SUITS[trump].color;
+          const opp = rest.filter(s => SUITS[s].color !== trumpColor);
+          const same = rest.filter(s => SUITS[s].color === trumpColor);
+          order = [trump];
+          if (opp[0]) order.push(opp[0]);
+          if (same[0]) order.push(same[0]);
+          if (opp[1]) order.push(opp[1]);
+        }
+        return cards.slice().sort((a, b) => {
+          const si = order.indexOf(a.suit) - order.indexOf(b.suit);
+          if (si !== 0) return si;
+          return b.val - a.val;
+        });
+      }
+
+      function getLegalCards(hand, trick) {
+        if (!trick || trick.length === 0) return hand.slice();
+        const leadSuit = trick[0].card.suit;
+        const matching = hand.filter(c => c.suit === leadSuit);
+        return matching.length > 0 ? matching : hand.slice();
+      }
+
+      function evaluateTrickWinner(trick, trump) {
+        if (!trick || trick.length === 0) return null;
+        const leadSuit = trick[0].card.suit;
+        let best = trick[0];
+        for (let i = 1; i < trick.length; i++) {
+          const cur = trick[i];
+          const bestIsTrump = best.card.suit === trump;
+          const curIsTrump = cur.card.suit === trump;
+          if (curIsTrump && !bestIsTrump) {
+            best = cur;
+          } else if (curIsTrump && bestIsTrump && cur.card.val > best.card.val) {
+            best = cur;
+          } else if (!curIsTrump && !bestIsTrump && cur.card.suit === leadSuit && cur.card.val > best.card.val) {
+            best = cur;
+          }
+        }
+        return best;
+      }
+
+      function cardBeats(challenger, incumbent, leadSuit, trump) {
+        const cTrump = challenger.suit === trump;
+        const iTrump = incumbent.suit === trump;
+        if (cTrump && !iTrump) return true;
+        if (!cTrump && iTrump) return false;
+        if (cTrump && iTrump) return challenger.val > incumbent.val;
+        if (challenger.suit === leadSuit && incumbent.suit === leadSuit) {
+          return challenger.val > incumbent.val;
+        }
+        return false;
+      }
+
+      function isMasterCard(card, hand, playedCards) {
+        // True if no higher card of the same suit remains unplayed outside our own hand
+        for (let v = 14; v > card.val; v--) {
+          const inPlayed = playedCards.some(c => c.suit === card.suit && c.val === v);
+          const inHand = hand.some(c => c.suit === card.suit && c.val === v);
+          if (!inPlayed && !inHand) return false;
+        }
+        return true;
+      }
+
+      /* =========================================================
+         AI DECISION ENGINE (EASY, MEDIUM, HARD)
+      ========================================================= */
+      function aiChooseTrump(hand5, diff) {
+        const scores = {};
+        for (const s of SUIT_ORDER) {
+          const cards = hand5.filter(c => c.suit === s);
+          let sc = cards.length * 10;
+          for (const c of cards) {
+            if (c.val === 14) sc += 8;
+            else if (c.val === 13) sc += 5.5;
+            else if (c.val === 12) sc += 3.5;
+            else if (c.val === 11) sc += 2;
+            else if (c.val === 10) sc += 1;
+          }
+          if (diff === 'easy') sc += (Math.random() - 0.5) * 22;
+          else if (diff === 'medium') sc += (Math.random() - 0.5) * 5;
+          scores[s] = sc;
+        }
+        return SUIT_ORDER.slice().sort((a, b) => scores[b] - scores[a])[0];
+      }
+
+      function aiChooseCard(seat) {
+        const hand = G.hands[seat];
+        const legal = getLegalCards(hand, G.trick);
+        if (legal.length === 1) return legal[0];
+
+        const diff = G.difficulty;
+        const trump = G.trump;
+        const myTeam = G.players[seat].team;
+        const partnerSeat = (seat + 2) % 4;
+
+        // EASY AI: mostly casual / random with light winning instinct
+        if (diff === 'easy') {
+          if (G.trick.length > 0 && Math.random() < 0.45) {
+            const curWin = evaluateTrickWinner(G.trick, trump);
+            const leadSuit = G.trick[0].card.suit;
+            const winners = legal.filter(c => cardBeats(c, curWin.card, leadSuit, trump));
+            if (winners.length > 0) return winners[Math.floor(Math.random() * winners.length)];
+          }
+          return legal[Math.floor(Math.random() * legal.length)];
+        }
+
+        // Helper: pick cheapest discard (for Medium & Hard)
+        function pickDiscard(pool) {
+          const nonTrumps = pool.filter(c => c.suit !== trump);
+          const candidates = nonTrumps.length > 0 ? nonTrumps : pool;
+          if (diff === 'hard') {
+            // Prefer low cards from short weak suits (to create a void for future cutting), avoid breaking protected Kings/Queens
+            const suitCounts = {};
+            hand.forEach(c => { suitCounts[c.suit] = (suitCounts[c.suit] || 0) + 1; });
+            return candidates.slice().sort((a, b) => {
+              const scoreA = a.val + (suitCounts[a.suit] === 1 && a.val < 11 ? -2.5 : 0);
+              const scoreB = b.val + (suitCounts[b.suit] === 1 && b.val < 11 ? -2.5 : 0);
+              return scoreA - scoreB;
+            })[0];
+          }
+          return candidates.slice().sort((a, b) => a.val - b.val)[0];
+        }
+
+        // LEADING A TRICK
+        if (G.trick.length === 0) {
+          const nonTrumps = legal.filter(c => c.suit !== trump);
+          const trumps = legal.filter(c => c.suit === trump);
+
+          if (diff === 'hard') {
+            const oppSeats = [(seat + 1) % 4, (seat + 3) % 4];
+            const remainingTrumpsOut = 13 - trumps.length - G.playedCards.filter(c => c.suit === trump).length;
+
+            // 1. Lead a master non-trump if opponents aren't known to be void in it
+            const safeMasters = nonTrumps.filter(c =>
+              isMasterCard(c, hand, G.playedCards) &&
+              !(remainingTrumpsOut > 0 && oppSeats.some(os => G.voidSuits[os][c.suit]))
+            );
+            if (safeMasters.length > 0) {
+              return safeMasters.sort((a, b) => b.val - a.val)[0];
+            }
+
+            // 2. If strong in trumps (>= 4) and opponents still have trumps, draw trumps
+            if (trumps.length >= 4 && remainingTrumpsOut > 0) {
+              const masterTrump = trumps.find(c => isMasterCard(c, hand, G.playedCards));
+              if (masterTrump) return masterTrump;
+              return trumps.slice().sort((a, b) => a.val - b.val)[0];
+            }
+
+            // 3. Lead a low singleton non-trump if holding trumps (to set up Buresh!)
+            if (trumps.length >= 2) {
+              const counts = {};
+              nonTrumps.forEach(c => { counts[c.suit] = (counts[c.suit] || 0) + 1; });
+              const lowSingletons = nonTrumps.filter(c => counts[c.suit] === 1 && c.val <= 10);
+              if (lowSingletons.length > 0) return lowSingletons[0];
+            }
+
+            // 4. Otherwise lead lowest card from a non-trump suit (avoid leading from K-x if possible)
+            if (nonTrumps.length > 0) {
+              return nonTrumps.slice().sort((a, b) => a.val - b.val)[0];
+            }
+            return trumps.slice().sort((a, b) => a.val - b.val)[0];
+          }
+
+          // MEDIUM LEAD
+          const aces = nonTrumps.filter(c => c.val === 14);
+          if (aces.length > 0) return aces[0];
+          if (trumps.length >= 5) return trumps.slice().sort((a, b) => b.val - a.val)[0];
+          if (nonTrumps.length > 0) return nonTrumps.slice().sort((a, b) => a.val - b.val)[0];
+          return legal.slice().sort((a, b) => a.val - b.val)[0];
+        }
+
+        // FOLLOWING A TRICK
+        const leadSuit = G.trick[0].card.suit;
+        const curWin = evaluateTrickWinner(G.trick, trump);
+        const partnerWinning = G.players[curWin.seat].team === myTeam;
+        const isLastToPlay = G.trick.length === 3;
+        const followingSuit = legal[0].suit === leadSuit;
+
+        if (partnerWinning) {
+          // Last seat or partner already played a strong winner -> dump low!
+          if (isLastToPlay) {
+            return followingSuit
+              ? legal.slice().sort((a, b) => a.val - b.val)[0]
+              : pickDiscard(legal);
+          }
+          const partnerMaster = diff === 'hard'
+            ? isMasterCard(curWin.card, hand, G.playedCards)
+            : (curWin.card.val >= 13 || curWin.card.suit === trump);
+          if (partnerMaster) {
+            return followingSuit
+              ? legal.slice().sort((a, b) => a.val - b.val)[0]
+              : pickDiscard(legal);
+          }
+        }
+
+        // Opponent is winning (or partner's card is weak and 4th seat still to play)
+        const winners = legal.filter(c => cardBeats(c, curWin.card, leadSuit, trump));
+
+        if (followingSuit) {
+          if (winners.length > 0) {
+            // In 4th seat, win as cheaply as possible; in 2nd/3rd seat on Hard, play high/master to secure trick
+            if (isLastToPlay || diff === 'medium') {
+              return winners.sort((a, b) => a.val - b.val)[0];
+            }
+            // Hard 2nd/3rd seat: if holding a master card, win decisively; else cheapest winner
+            const masters = winners.filter(c => isMasterCard(c, hand, G.playedCards));
+            if (masters.length > 0) return masters.sort((a, b) => a.val - b.val)[0];
+            return winners.sort((a, b) => b.val - a.val)[0];
+          }
+          // Cannot beat current winner -> play lowest of lead suit
+          return legal.slice().sort((a, b) => a.val - b.val)[0];
+        }
+
+        // VOID IN LEAD SUIT -> Consider cutting (Buresh) with trump
+        const trumpWinners = winners.filter(c => c.suit === trump);
+        if (trumpWinners.length > 0 && !partnerWinning) {
+          // Cut with the lowest winning trump!
+          return trumpWinners.sort((a, b) => a.val - b.val)[0];
+        }
+
+        // Otherwise discard lowest non-trump
+        return pickDiscard(legal);
+      }
+
+      /* =========================================================
+         DOM ELEMENTS
+      ========================================================= */
+      const $ = id => document.getElementById(id);
+
+      const els = {
+        hudTeam0Name: $('hudTeam0Name'),
+        hudTeam1Name: $('hudTeam1Name'),
+        hudHands0: $('hudHands0'),
+        hudHands1: $('hudHands1'),
+        pips0: $('pips0'),
+        pips1: $('pips1'),
+        hokmSuitIcon: $('hokmSuitIcon'),
+        hokmSuitText: $('hokmSuitText'),
+        btnSound: $('btnSound'),
+        btnRules: $('btnRules'),
+        btnMenu: $('btnMenu'),
+        trickGrid: $('trickGrid'),
+        statusBanner: $('statusBanner'),
+        toastCallout: $('toastCallout'),
+        playerHand: $('playerHand'),
+        btnHideHand: $('btnHideHand'),
+        hokmPickerLayer: $('hokmPickerLayer'),
+        privacyOverlay: $('privacyOverlay'),
+        privacyPlayerName: $('privacyPlayerName'),
+        privacySubText: $('privacySubText'),
+        btnRevealHand: $('btnRevealHand'),
+        hakemOverlay: $('hakemOverlay'),
+        hakemDealStatus: $('hakemDealStatus'),
+        aceDealGrid: $('aceDealGrid'),
+        btnSkipHakem: $('btnSkipHakem'),
+        handSummaryOverlay: $('handSummaryOverlay'),
+        summaryHandNum: $('summaryHandNum'),
+        summaryTitle: $('summaryTitle'),
+        summaryKotWrap: $('summaryKotWrap'),
+        summaryDetails: $('summaryDetails'),
+        sumT0Lbl: $('sumT0Lbl'),
+        sumT1Lbl: $('sumT1Lbl'),
+        sumT0Val: $('sumT0Val'),
+        sumT1Val: $('sumT1Val'),
+        summaryNextHakem: $('summaryNextHakem'),
+        btnNextHand: $('btnNextHand'),
+        matchEndOverlay: $('matchEndOverlay'),
+        matchWinnerTitle: $('matchWinnerTitle'),
+        matchWinnerSub: $('matchWinnerSub'),
+        btnPlayAgain: $('btnPlayAgain'),
+        btnMatchToMenu: $('btnMatchToMenu'),
+        menuOverlay: $('menuOverlay'),
+        resumeBox: $('resumeBox'),
+        resumeInfo: $('resumeInfo'),
+        btnResumeMatch: $('btnResumeMatch'),
+        btnDiscardSave: $('btnDiscardSave'),
+        modeGrid: $('modeGrid'),
+        twoPlayerTeamRow: $('twoPlayerTeamRow'),
+        diffRow: $('diffRow'),
+        seatsPreview: $('seatsPreview'),
+        btnStartGame: $('btnStartGame'),
+        btnMenuRules: $('btnMenuRules'),
+        btnResetStats: $('btnResetStats'),
+        rulesOverlay: $('rulesOverlay'),
+        btnCloseRules: $('btnCloseRules'),
+        statMatches: $('statMatches'),
+        statHands: $('statHands'),
+        statKots: $('statKots'),
+        statStreak: $('statStreak')
+      };
+
+      const SEAT_UI = {
+        bottom: { badge: $('badgeBottom'), dot: $('dotBottom'), name: $('nameBottom'), crown: $('crownBottom'), count: $('countBottom') },
+        left:   { badge: $('badgeLeft'),   dot: $('dotLeft'),   name: $('nameLeft'),   crown: $('crownLeft'),   count: $('countLeft'),  mini: $('miniLeft') },
+        top:    { badge: $('badgeTop'),    dot: $('dotTop'),    name: $('nameTop'),    crown: $('crownTop'),    count: $('countTop'),   mini: $('miniTop') },
+        right:  { badge: $('badgeRight'),  dot: $('dotRight'),  name: $('nameRight'),  crown: $('crownRight'),  count: $('countRight'), mini: $('miniRight') }
+      };
+
+      /* =========================================================
+         CARD ELEMENT BUILDER
+      ========================================================= */
+      function createCardElement(card, opts = {}) {
+        const div = document.createElement('div');
+        const suitInfo = SUITS[card.suit];
+        const isTrump = G && G.trump && card.suit === G.trump;
+        div.className = `card ${suitInfo.color}${opts.trickSize ? ' trick-size' : ''}${isTrump ? ' is-trump' : ''}`;
+
+        const isCourt = card.val >= 11;
+        const centerHTML = isCourt
+          ? `<div class="card-court-badge">${card.label}<span>${suitInfo.sym}</span></div>`
+          : `<div class="card-suit-lg">${suitInfo.sym}</div>`;
+
+        div.innerHTML = `
+          ${isTrump ? '<span class="trump-star" title="Hokm (Trump)">★</span>' : ''}
+          <div class="card-corner">
+            <span class="card-rank">${card.label}</span>
+            <span class="card-suit-sm">${suitInfo.sym}</span>
+          </div>
+          <div class="card-center">${centerHTML}</div>
+          <div class="card-corner bottom">
+            <span class="card-rank">${card.label}</span>
+            <span class="card-suit-sm">${suitInfo.sym}</span>
+          </div>
+        `;
+        return div;
+      }
+
+      function createCardBackElement() {
+        const div = document.createElement('div');
+        div.className = 'card back locked-neutral';
+        return div;
+      }
+
+      function showToast(msg, duration = 1250) {
+        els.toastCallout.textContent = msg;
+        els.toastCallout.classList.add('show');
+        schedule(() => els.toastCallout.classList.remove('show'), duration);
+      }
+
+      /* =========================================================
+         RENDERING ENGINE
+      ========================================================= */
+      function seatToRelativePos(seat) {
+        const diff = (seat - G.viewerSeat + 4) % 4;
+        return ['bottom', 'left', 'top', 'right'][diff];
+      }
+
+      function renderHUD() {
+        if (!G) return;
+        const isSolo = G.mode === 'solo';
+        els.hudTeam0Name.textContent = isSolo ? 'Your Team' : 'Team 1';
+        els.hudTeam1Name.textContent = isSolo ? 'Opponents' : 'Team 2';
+        els.hudHands0.textContent = G.handScores[0];
+        els.hudHands1.textContent = G.handScores[1];
+
+        // Trick pips (7 per team)
+        for (let t = 0; t < 2; t++) {
+          const container = t === 0 ? els.pips0 : els.pips1;
+          container.innerHTML = '';
+          for (let i = 0; i < 7; i++) {
+            const pip = document.createElement('span');
+            pip.className = `pip${i < G.tricksWon[t] ? ` filled t${t}` : ''}`;
+            container.appendChild(pip);
+          }
+        }
+
+        // Persistent Hokm Badge
+        if (G.trump && SUITS[G.trump]) {
+          const s = SUITS[G.trump];
+          els.hokmSuitIcon.className = `hokm-suit-icon ${s.color}`;
+          els.hokmSuitIcon.textContent = s.sym;
+          els.hokmSuitText.textContent = `${s.name} · ${s.fa}`;
+        } else {
+          els.hokmSuitIcon.className = 'hokm-suit-icon pending';
+          els.hokmSuitIcon.textContent = '?';
+          els.hokmSuitText.textContent = 'Pending';
+        }
+      }
+
+      function renderSeats() {
+        if (!G) return;
+        for (let s = 0; s < 4; s++) {
+          const pos = seatToRelativePos(s);
+          const ui = SEAT_UI[pos];
+          const p = G.players[s];
+          const isTurn = (G.phase === 'PLAYING' && G.turn === s) || (G.phase === 'PICK_HOKM' && G.hakem === s);
+
+          ui.name.textContent = p.name;
+          ui.dot.className = `team-dot t${p.team}`;
+          ui.crown.style.display = G.hakem === s ? 'inline' : 'none';
+          ui.count.textContent = G.hands[s].length;
+          ui.badge.classList.toggle('active-turn', isTurn);
+
+          if (ui.mini) {
+            ui.mini.innerHTML = '';
+            const visibleBacks = Math.min(G.hands[s].length, 8);
+            for (let i = 0; i < visibleBacks; i++) {
+              const b = document.createElement('div');
+              b.className = 'mini-card-back';
+              ui.mini.appendChild(b);
+            }
+          }
+        }
+
+        els.btnHideHand.style.display = (G.humanCount > 1 && !G.handHidden && (G.phase === 'PLAYING' || G.phase === 'PICK_HOKM'))
+          ? 'inline-block' : 'none';
+      }
+
+      function renderTrick(highlightWinnerSeat = null, sweepToPos = null) {
+        if (!G) return;
+        els.trickGrid.innerHTML = '';
+        for (const item of G.trick) {
+          const pos = seatToRelativePos(item.seat);
+          const slot = document.createElement('div');
+          slot.className = `trick-slot pos-${pos}`;
+          if (highlightWinnerSeat === item.seat) slot.classList.add('winning-card');
+          if (sweepToPos) slot.classList.add(`sweep-${sweepToPos}`);
+
+          const cardEl = createCardElement(item.card, { trickSize: true });
+          const tag = document.createElement('div');
+          tag.className = 'trick-player-tag';
+          tag.textContent = G.players[item.seat].name;
+
+          if (pos === 'top') {
+            slot.appendChild(tag);
+            slot.appendChild(cardEl);
+          } else {
+            slot.appendChild(cardEl);
+            slot.appendChild(tag);
+          }
+          els.trickGrid.appendChild(slot);
+        }
+      }
+
+      function renderHand() {
+        if (!G) return;
+        els.playerHand.innerHTML = '';
+        const viewer = G.viewerSeat;
+        const cards = sortHand(G.hands[viewer], G.trump);
+
+        // If Pass-and-Play hand is masked, render card backs
+        if (G.humanCount > 1 && G.handHidden) {
+          cards.forEach((_, idx) => {
+            const back = createCardBackElement();
+            if (idx === 7) back.classList.add('row-start');
+            els.playerHand.appendChild(back);
+          });
+          return;
+        }
+
+        const isMyPlayTurn = G.phase === 'PLAYING' && G.turn === viewer && G.players[viewer].isHuman;
+        const legalIds = isMyPlayTurn
+          ? new Set(getLegalCards(cards, G.trick).map(c => c.id))
+          : null;
+
+        cards.forEach((card, idx) => {
+          const cardEl = createCardElement(card);
+          if (idx === 7) cardEl.classList.add('row-start');
+
+          if (isMyPlayTurn) {
+            if (legalIds.has(card.id)) {
+              cardEl.classList.add('playable');
+              cardEl.setAttribute('tabindex', '0');
+              cardEl.setAttribute('role', 'button');
+              cardEl.setAttribute('aria-label', `Play ${card.label} of ${SUITS[card.suit].name}`);
+              cardEl.addEventListener('click', () => handleHumanCardPlay(viewer, card.id));
+              cardEl.addEventListener('keydown', e => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleHumanCardPlay(viewer, card.id);
+                }
+              });
+            } else {
+              cardEl.classList.add('illegal');
+              cardEl.title = `Must follow ${SUITS[G.trick[0].card.suit].name}`;
+            }
+          } else {
+            cardEl.classList.add('locked-neutral');
+          }
+          els.playerHand.appendChild(cardEl);
+        });
+      }
+
+      function setStatus(text) {
+        els.statusBanner.textContent = text;
+      }
+
+      function renderAll() {
+        renderHUD();
+        renderSeats();
+        renderTrick();
+        renderHand();
+      }
+
+      /* =========================================================
+         PASS-AND-PLAY PRIVACY GUARD
+      ========================================================= */
+      function ensureHumanPrivacy(targetSeat, reasonText, onRevealed) {
+        if (G.humanCount <= 1) {
+          G.viewerSeat = targetSeat;
+          G.revealedSeat = targetSeat;
+          G.handHidden = false;
+          renderAll();
+          onRevealed();
+          return;
+        }
+
+        // If this exact human already has the device & hand revealed, skip redundant prompt
+        if (G.revealedSeat === targetSeat && !G.handHidden) {
+          G.viewerSeat = targetSeat;
+          renderAll();
+          onRevealed();
+          return;
+        }
+
+        // Mask hand immediately before showing privacy curtain
+        G.handHidden = true;
+        G.viewerSeat = targetSeat;
+        renderAll();
+
+        const p = G.players[targetSeat];
+        els.privacyPlayerName.textContent = p.name;
+        const teamLabel = `Team ${p.team + 1}`;
+        els.privacySubText.textContent = `${teamLabel} · ${reasonText}`;
+        els.privacyOverlay.classList.add('show');
+
+        els.btnRevealHand.onclick = () => {
+          AudioFX.dealSnap();
+          els.privacyOverlay.classList.remove('show');
+          G.revealedSeat = targetSeat;
+          G.handHidden = false;
+          renderAll();
+          onRevealed();
+        };
+      }
+
+      /* =========================================================
+         MATCH PERSISTENCE
+      ========================================================= */
+      function persistMatch() {
+        if (!G || G.phase === 'MATCH_END') return;
+        const snapshot = {
+          mode: G.mode,
+          difficulty: G.difficulty,
+          p2Team: G.p2Team,
+          players: G.players,
+          humanCount: G.humanCount,
+          phase: G.phase,
+          handNumber: G.handNumber,
+          hakem: G.hakem,
+          trump: G.trump,
+          deck: G.deck,
+          hands: G.hands,
+          turn: G.turn,
+          leadSeat: G.leadSeat,
+          trick: G.trick,
+          tricksWon: G.tricksWon,
+          handScores: G.handScores,
+          playedCards: G.playedCards,
+          voidSuits: G.voidSuits,
+          viewerSeat: G.viewerSeat
+        };
+        saveJSON(STORAGE_KEYS.SAVE, snapshot);
+      }
+
+      function clearSavedMatch() {
+        removeStorage(STORAGE_KEYS.SAVE);
+        updateMenuResumeBanner();
+      }
+
+      function saveStats() {
+        saveJSON(STORAGE_KEYS.STATS, stats);
+        renderStatsInMenu();
+      }
+
+      /* =========================================================
+         PHASE 1: FINDING THE HAKEM (FIRST ACE)
+      ========================================================= */
+      function startFindHakem() {
+        clearAllTimers();
+        G.phase = 'FIND_HAKEM';
+        els.menuOverlay.classList.remove('show');
+        els.handSummaryOverlay.classList.remove('show');
+        els.matchEndOverlay.classList.remove('show');
+        els.hokmPickerLayer.classList.remove('show');
+        els.hakemOverlay.classList.add('show');
+        els.btnSkipHakem.style.display = 'block';
+        els.hakemDealStatus.textContent = 'Dealing face-up cards — first player to receive an Ace becomes Hakem!';
+
+        renderAll();
+
+        const deck = shuffle(buildDeck());
+        aceDealState = { deck, idx: 0, finished: false };
+
+        els.aceDealGrid.innerHTML = '';
+        for (let s = 0; s < 4; s++) {
+          const box = document.createElement('div');
+          box.className = 'ace-seat-box';
+          box.id = `aceBox${s}`;
+          box.innerHTML = `
+            <div style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px;">
+              <span class="team-dot t${G.players[s].team}"></span>
+              <span>${escapeHtml(G.players[s].name)}</span>
+            </div>
+            <div class="ace-card-slot" id="aceSlot${s}" style="height:84px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:11px;">Waiting...</div>
+          `;
+          els.aceDealGrid.appendChild(box);
+        }
+
+        dealNextAceCard();
+      }
+
+      function dealNextAceCard() {
+        if (!aceDealState || aceDealState.finished) return;
+        const card = aceDealState.deck[aceDealState.idx];
+        const seat = aceDealState.idx % 4;
+        aceDealState.idx++;
+
+        AudioFX.dealSnap();
+        const slot = $(`aceSlot${seat}`);
+        if (slot) {
+          slot.innerHTML = '';
+          const el = createCardElement(card, { trickSize: true });
+          slot.appendChild(el);
+        }
+
+        if (card.val === 14) {
+          finishFindHakem(seat, card);
+        } else {
+          schedule(dealNextAceCard, 260);
+        }
+      }
+
+      function skipFindHakem() {
+        if (!aceDealState || aceDealState.finished) return;
+        clearAllTimers();
+        // Advance immediately to the first Ace
+        while (aceDealState.idx < aceDealState.deck.length) {
+          const card = aceDealState.deck[aceDealState.idx];
+          const seat = aceDealState.idx % 4;
+          aceDealState.idx++;
+          const slot = $(`aceSlot${seat}`);
+          if (slot) {
+            slot.innerHTML = '';
+            slot.appendChild(createCardElement(card, { trickSize: true }));
+          }
+          if (card.val === 14) {
+            finishFindHakem(seat, card);
+            return;
+          }
+        }
+      }
+
+      function finishFindHakem(hakemSeat, aceCard) {
+        aceDealState.finished = true;
+        G.hakem = hakemSeat;
+        AudioFX.hokmDeclare();
+        els.btnSkipHakem.style.display = 'none';
+        const winBox = $(`aceBox${hakemSeat}`);
+        if (winBox) winBox.classList.add('winner');
+        els.hakemDealStatus.innerHTML = `👑 <strong>${escapeHtml(G.players[hakemSeat].name)}</strong> drew the <strong>${aceCard.label}${SUITS[aceCard.suit].sym}</strong> and is the first Hakem!`;
+
+        schedule(() => {
+          els.hakemOverlay.classList.remove('show');
+          startNewHand();
+        }, 1450);
+      }
+
+      /* =========================================================
+         PHASE 2: DEAL 5 CARDS TO HAKEM & PICK HOKM (TRUMP)
+      ========================================================= */
+      function startNewHand() {
+        clearAllTimers();
+        G.phase = 'PICK_HOKM';
+        G.trump = null;
+        G.trick = [];
+        G.tricksWon = [0, 0];
+        G.playedCards = [];
+        G.voidSuits = [{}, {}, {}, {}];
+        G.hands = [[], [], [], []];
+        G.turn = G.hakem;
+        G.leadSeat = G.hakem;
+
+        const deck = shuffle(buildDeck());
+        // Authentic Hokm: Deal 5 cards to Hakem first!
+        G.hands[G.hakem] = deck.splice(0, 5);
+        G.deck = deck; // 47 cards remaining
+
+        AudioFX.dealSnap();
+        persistMatch();
+        enterPickHokm();
+      }
+
+      function enterPickHokm() {
+        els.hokmPickerLayer.classList.remove('show');
+        const hakemPlayer = G.players[G.hakem];
+
+        if (hakemPlayer.isHuman) {
+          ensureHumanPrivacy(G.hakem, 'You are the Hakem! Choose the trump suit.', () => {
+            setStatus(`👑 ${hakemPlayer.name}, pick the Hokm (Trump suit) from your 5 cards`);
+            els.hokmPickerLayer.classList.add('show');
+          });
+        } else {
+          // AI Hakem inspects its 5 cards and chooses trump
+          if (G.humanCount > 1) G.handHidden = true;
+          renderAll();
+          setStatus(`👑 ${hakemPlayer.name} (Hakem) is inspecting 5 cards...`);
+          schedule(() => {
+            const chosenSuit = aiChooseTrump(G.hands[G.hakem], G.difficulty);
+            declareHokm(chosenSuit);
+          }, 950);
+        }
+      }
+
+      function declareHokm(suitCode) {
+        if (!G || G.phase !== 'PICK_HOKM') return;
+        els.hokmPickerLayer.classList.remove('show');
+        G.trump = suitCode;
+        AudioFX.hokmDeclare();
+
+        // Deal remaining 8 cards to Hakem and 13 cards to each other player
+        G.hands[G.hakem].push(...G.deck.splice(0, 8));
+        for (let offset = 1; offset <= 3; offset++) {
+          const s = (G.hakem + offset) % 4;
+          G.hands[s].push(...G.deck.splice(0, 13));
+        }
+
+        const suitInfo = SUITS[suitCode];
+        showToast(`Hokm: ${suitInfo.sym} ${suitInfo.name} (${suitInfo.fa})`, 1600);
+
+        G.phase = 'PLAYING';
+        G.turn = G.hakem;
+        G.leadSeat = G.hakem;
+
+        AudioFX.dealSnap();
+        persistMatch();
+        renderAll();
+
+        schedule(() => proceedTurn(), 550);
+      }
+
+      /* =========================================================
+         PHASE 3: TRICK-TAKING GAMEPLAY
+      ========================================================= */
+      function proceedTurn() {
+        if (!G || G.phase !== 'PLAYING') return;
+        const activePlayer = G.players[G.turn];
+
+        if (activePlayer.isHuman) {
+          const leadHint = G.trick.length > 0
+            ? `Follow ${SUITS[G.trick[0].card.suit].sym} ${SUITS[G.trick[0].card.suit].name} if able`
+            : 'Lead any card';
+
+          ensureHumanPrivacy(G.turn, `Your turn to play (${leadHint})`, () => {
+            renderAll();
+            setStatus(`${activePlayer.name}'s turn — ${leadHint}`);
+          });
+        } else {
+          // If Pass-and-Play and another human's cards were open, hide them during AI turn if next human differs
+          if (G.humanCount > 1 && G.revealedSeat !== null && G.revealedSeat !== G.turn) {
+            G.handHidden = true;
+          }
+          renderAll();
+          setStatus(`${activePlayer.name} is thinking...`);
+          const thinkDelay = G.trick.length === 0 ? 680 : 620;
+          schedule(() => {
+            const chosen = aiChooseCard(G.turn);
+            executeCardPlay(G.turn, chosen);
+          }, thinkDelay);
+        }
+      }
+
+      function handleHumanCardPlay(seat, cardId) {
+        if (!G || G.phase !== 'PLAYING' || G.turn !== seat) return;
+        const hand = G.hands[seat];
+        const card = hand.find(c => c.id === cardId);
+        if (!card) return;
+        const legal = getLegalCards(hand, G.trick);
+        if (!legal.some(c => c.id === cardId)) return;
+
+        executeCardPlay(seat, card);
+      }
+
+      function executeCardPlay(seat, card) {
+        // Remove card from hand
+        const idx = G.hands[seat].findIndex(c => c.id === card.id);
+        if (idx === -1) return;
+        G.hands[seat].splice(idx, 1);
+
+        // Track void suits for Hard AI & detect Buresh (trump cut)
+        let isCut = false;
+        if (G.trick.length > 0) {
+          const leadSuit = G.trick[0].card.suit;
+          if (card.suit !== leadSuit) {
+            G.voidSuits[seat][leadSuit] = true;
+            if (card.suit === G.trump) {
+              isCut = true;
+            }
+          }
+        }
+
+        G.trick.push({ seat, card, isCut });
+        G.playedCards.push(card);
+
+        if (isCut) {
+          AudioFX.trumpCut();
+          showToast(`⚡ Buresh! ${G.players[seat].name} cut with ${SUITS[G.trump].sym}`, 1200);
+        } else {
+          AudioFX.cardSlap();
+        }
+
+        // In Pass-and-Play, mask human hand right after they play if next turn won't immediately be them
+        if (G.humanCount > 1 && G.players[seat].isHuman && G.trick.length < 4) {
+          G.handHidden = true;
+          G.revealedSeat = null;
+        }
+
+        renderAll();
+
+        if (G.trick.length === 4) {
+          resolveTrick();
+        } else {
+          G.turn = (seat + 1) % 4;
+          persistMatch();
+          schedule(() => proceedTurn(), G.players[seat].isHuman && G.humanCount > 1 ? 420 : 280);
+        }
+      }
+
+      function resolveTrick() {
+        G.phase = 'TRICK_END';
+        const winnerEntry = evaluateTrickWinner(G.trick, G.trump);
+        const winSeat = winnerEntry.seat;
+        const winTeam = G.players[winSeat].team;
+
+        G.tricksWon[winTeam]++;
+        renderHUD();
+        renderTrick(winSeat, null);
+        setStatus(`${G.players[winSeat].name} wins the trick! (${G.tricksWon[0]} – ${G.tricksWon[1]})`);
+        AudioFX.trickWin();
+
+        // Sweep animation toward winner
+        schedule(() => {
+          const winPos = seatToRelativePos(winSeat);
+          renderTrick(winSeat, winPos);
+        }, 880);
+
+        schedule(() => {
+          G.trick = [];
+
+          // Check if a team reached 7 tricks (Hand Over!)
+          if (G.tricksWon[0] >= 7 || G.tricksWon[1] >= 7) {
+            finishHand(G.tricksWon[0] >= 7 ? 0 : 1);
+            return;
+          }
+
+          G.phase = 'PLAYING';
+          G.turn = winSeat;
+          G.leadSeat = winSeat;
+
+          // If in Pass-and-Play and trick winner is a different human than who last revealed, reset reveal
+          if (G.humanCount > 1 && G.revealedSeat !== winSeat) {
+            G.revealedSeat = null;
+            G.handHidden = true;
+          }
+
+          persistMatch();
+          renderAll();
+          proceedTurn();
+        }, 1260);
+      }
+
+      /* =========================================================
+         PHASE 4: HAND SCORING, KOT BONUSES & MATCH END
+      ========================================================= */
+      function finishHand(winningTeam) {
+        G.phase = 'HAND_END';
+        const losingTeam = 1 - winningTeam;
+        const hakemTeam = G.players[G.hakem].team;
+        const isKot = G.tricksWon[losingTeam] === 0;
+        const isHakemKot = isKot && (winningTeam !== hakemTeam);
+
+        let pointsAwarded = 1;
+        if (isHakemKot) pointsAwarded = 3;
+        else if (isKot) pointsAwarded = 2;
+
+        G.handScores[winningTeam] += pointsAwarded;
+
+        // Stats update
+        stats.handsPlayed++;
+        if (G.mode === 'solo' && winningTeam === 0) stats.handsWon++;
+        else if (G.mode !== 'solo') stats.handsWon++;
+        if (isKot) stats.kotsScored++;
+        if (isHakemKot) stats.hakemKotsScored++;
+        saveStats();
+
+        // Authentic Hakem rotation: stays if Hakem's team won; rotates +1 seat if Hakem's team lost
+        const prevHakem = G.hakem;
+        if (winningTeam !== hakemTeam) {
+          G.hakem = (G.hakem + 1) % 4;
+        }
+
+        renderAll();
+
+        if (isKot) AudioFX.kotFanfare();
+        else AudioFX.handWin();
+
+        // Check Match Win (First to 7 Hand Points)
+        if (G.handScores[winningTeam] >= 7) {
+          finishMatch(winningTeam, isKot, isHakemKot, pointsAwarded);
+          return;
+        }
+
+        // Populate Hand Summary Modal
+        const t0Name = G.mode === 'solo' ? 'Your Team' : 'Team 1';
+        const t1Name = G.mode === 'solo' ? 'Opponents' : 'Team 2';
+        const winName = winningTeam === 0 ? t0Name : t1Name;
+
+        els.summaryHandNum.textContent = `Hand ${G.handNumber} Complete`;
+        els.summaryTitle.textContent = `${winName} Wins the Hand! (+${pointsAwarded})`;
+
+        if (isHakemKot) {
+          els.summaryKotWrap.innerHTML = `<div class="kot-banner">🔥 HAKEM KOT! (حاکم‌کت) +3 POINTS</div>`;
+        } else if (isKot) {
+          els.summaryKotWrap.innerHTML = `<div class="kot-banner">⚡ KOT! (کت) +2 POINTS</div>`;
+        } else {
+          els.summaryKotWrap.innerHTML = '';
+        }
+
+        els.summaryDetails.textContent = `Final tricks: ${t0Name} ${G.tricksWon[0]} – ${G.tricksWon[1]} ${t1Name}.`;
+        els.sumT0Lbl.textContent = t0Name;
+        els.sumT1Lbl.textContent = t1Name;
+        els.sumT0Val.textContent = `${G.handScores[0]} / 7`;
+        els.sumT1Val.textContent = `${G.handScores[1]} / 7`;
+
+        const hakemNote = G.hakem === prevHakem
+          ? `👑 ${G.players[G.hakem].name} remains Hakem for Hand ${G.handNumber + 1}.`
+          : `👑 Hakem passes to ${G.players[G.hakem].name} for Hand ${G.handNumber + 1}.`;
+        els.summaryNextHakem.textContent = hakemNote;
+
+        G.handNumber++;
+        G.revealedSeat = null;
+        G.handHidden = G.humanCount > 1;
+        els.handSummaryOverlay.classList.add('show');
+      }
+
+      function finishMatch(winningTeam, isKot, isHakemKot, lastPts) {
+        G.phase = 'MATCH_END';
+        clearSavedMatch();
+
+        if (!G.matchRecorded) {
+          G.matchRecorded = true;
+          stats.matchesPlayed++;
+          const playerWon = (G.mode === 'solo' && winningTeam === 0) || (G.mode !== 'solo');
+          if (G.mode === 'solo') {
+            if (winningTeam === 0) {
+              stats.matchesWon++;
+              stats.currentStreak++;
+              if (stats.currentStreak > stats.bestStreak) stats.bestStreak = stats.currentStreak;
+            } else {
+              stats.currentStreak = 0;
+            }
+          } else if (playerWon) {
+            stats.matchesWon++;
+          }
+          saveStats();
+        }
+
+        const t0Name = G.mode === 'solo' ? 'Your Team' : 'Team 1';
+        const t1Name = G.mode === 'solo' ? 'Opponents' : 'Team 2';
+        const winName = winningTeam === 0 ? t0Name : t1Name;
+        const kotNote = isHakemKot ? ' with a devastating Hakem Kot (+3)!' : (isKot ? ' with a Kot (+2)!' : '!');
+
+        els.matchWinnerTitle.textContent = `${winName} Wins the Match!`;
+        els.matchWinnerSub.textContent = `Final Match Score: ${t0Name} ${G.handScores[0]} – ${G.handScores[1]} ${t1Name}. Finished Hand ${G.handNumber}${kotNote}`;
+        els.matchEndOverlay.classList.add('show');
+      }
+
+      /* =========================================================
+         START SCREEN & CONFIGURATION UI
+      ========================================================= */
+      let menuMode = prefs.mode || 'solo';
+      let menuDiff = prefs.diff || 'medium';
+      let menuP2Team = prefs.p2Team || 'opponents';
+      let customNames = ['', '', '', ''];
+
+      function buildPlayersForMenu() {
+        // Seats: 0=South(T0), 1=West(T1), 2=North(T0), 3=East(T1)
+        let humanSeats = [0];
+        if (menuMode === 'pnp2') humanSeats = menuP2Team === 'partners' ? [0, 2] : [0, 1];
+        else if (menuMode === 'pnp3') humanSeats = [0, 1, 2];
+        else if (menuMode === 'pnp4') humanSeats = [0, 1, 2, 3];
+
+        let hIdx = 1;
+        let aiIdx = 0;
+        return [0, 1, 2, 3].map(seat => {
+          const isHuman = humanSeats.includes(seat);
+          const team = seat % 2;
+          let defaultName;
+          if (isHuman) {
+            defaultName = menuMode === 'solo' ? 'You' : `Player ${hIdx++}`;
+          } else {
+            defaultName = `${DEFAULT_AI_NAMES[aiIdx++]}`;
+          }
+          const finalName = (customNames[seat] && customNames[seat].trim()) ? customNames[seat].trim() : defaultName;
+          return { seat, name: finalName, isHuman, team, defaultName };
+        });
+      }
+
+      function renderSeatsPreview() {
+        const players = buildPlayersForMenu();
+        els.seatsPreview.innerHTML = '';
+        players.forEach(p => {
+          const wrap = document.createElement('div');
+          wrap.className = 'seat-input-wrap';
+          wrap.innerHTML = `
+            <span class="team-dot t${p.team}" title="Team ${p.team + 1}"></span>
+            <input type="text" maxlength="14" value="${escapeHtml(p.name)}" placeholder="${p.defaultName}" aria-label="${SEAT_DIRECTIONS[p.seat]} name">
+            <span class="seat-tag ${p.isHuman ? 'human' : 'ai'}">${p.isHuman ? 'Human' : 'AI'}</span>
+          `;
+          const inp = wrap.querySelector('input');
+          inp.addEventListener('input', () => {
+            customNames[p.seat] = inp.value;
+          });
+          els.seatsPreview.appendChild(wrap);
+        });
+      }
+
+      function renderStatsInMenu() {
+        els.statMatches.textContent = `${stats.matchesWon}/${stats.matchesPlayed}`;
+        els.statHands.textContent = stats.handsWon;
+        els.statKots.textContent = stats.kotsScored;
+        els.statStreak.textContent = stats.bestStreak;
+      }
+
+      function updateMenuResumeBanner() {
+        const saved = loadJSON(STORAGE_KEYS.SAVE, null);
+        if (saved && saved.players && saved.phase && saved.phase !== 'MATCH_END') {
+          const modeLabels = { solo: 'Solo vs. AI', pnp2: '2P Pass & Play', pnp3: '3P Pass & Play', pnp4: '4P Pass & Play' };
+          els.resumeInfo.textContent =
+            `Hands ${saved.handScores[0]}–${saved.handScores[1]} · Tricks ${saved.tricksWon[0]}–${saved.tricksWon[1]} · ${modeLabels[saved.mode] || saved.mode} (${saved.difficulty})`;
+          els.resumeBox.classList.add('show');
+        } else {
+          els.resumeBox.classList.remove('show');
+        }
+      }
+
+      function syncMenuSelections() {
+        els.modeGrid.querySelectorAll('.option-btn').forEach(btn => {
+          btn.classList.toggle('selected', btn.dataset.mode === menuMode);
+        });
+        els.twoPlayerTeamRow.style.display = menuMode === 'pnp2' ? 'block' : 'none';
+        els.twoPlayerTeamRow.querySelectorAll('.pill-btn').forEach(btn => {
+          btn.classList.toggle('selected', btn.dataset.p2team === menuP2Team);
+        });
+        els.diffRow.querySelectorAll('.pill-btn').forEach(btn => {
+          btn.classList.toggle('selected', btn.dataset.diff === menuDiff);
+        });
+        renderSeatsPreview();
+      }
+
+      function startGameFromMenu() {
+        prefs.mode = menuMode;
+        prefs.diff = menuDiff;
+        prefs.p2Team = menuP2Team;
+        saveJSON(STORAGE_KEYS.PREFS, prefs);
+
+        const players = buildPlayersForMenu().map(({ seat, name, isHuman, team }) => ({ seat, name, isHuman, team }));
+        G = createFreshMatch({
+          mode: menuMode,
+          difficulty: menuDiff,
+          p2Team: menuP2Team,
+          players
+        });
+        clearSavedMatch();
+        startFindHakem();
+      }
+
+      function resumeSavedMatch() {
+        const saved = loadJSON(STORAGE_KEYS.SAVE, null);
+        if (!saved) return;
+        clearAllTimers();
+        G = Object.assign(createFreshMatch({
+          mode: saved.mode,
+          difficulty: saved.difficulty,
+          p2Team: saved.p2Team || 'opponents',
+          players: saved.players
+        }), saved);
+
+        G.revealedSeat = null;
+        G.handHidden = G.humanCount > 1;
+
+        els.menuOverlay.classList.remove('show');
+        els.handSummaryOverlay.classList.remove('show');
+        els.matchEndOverlay.classList.remove('show');
+        els.hakemOverlay.classList.remove('show');
+        renderAll();
+
+        if (G.phase === 'PICK_HOKM') {
+          enterPickHokm();
+        } else if (G.phase === 'PLAYING') {
+          proceedTurn();
+        } else {
+          startNewHand();
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, ch => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+      }
+
+      /* =========================================================
+         EVENT LISTENERS
+      ========================================================= */
+      els.modeGrid.addEventListener('click', e => {
+        const btn = e.target.closest('.option-btn');
+        if (!btn) return;
+        menuMode = btn.dataset.mode;
+        customNames = ['', '', '', ''];
+        syncMenuSelections();
+      });
+
+      els.twoPlayerTeamRow.addEventListener('click', e => {
+        const btn = e.target.closest('.pill-btn');
+        if (!btn) return;
+        menuP2Team = btn.dataset.p2team;
+        customNames = ['', '', '', ''];
+        syncMenuSelections();
+      });
+
+      els.diffRow.addEventListener('click', e => {
+        const btn = e.target.closest('.pill-btn');
+        if (!btn) return;
+        menuDiff = btn.dataset.diff;
+        syncMenuSelections();
+      });
+
+      els.btnStartGame.addEventListener('click', startGameFromMenu);
+      els.btnResumeMatch.addEventListener('click', resumeSavedMatch);
+      els.btnDiscardSave.addEventListener('click', clearSavedMatch);
+
+      els.btnSkipHakem.addEventListener('click', skipFindHakem);
+
+      // Suit picker buttons
+      document.querySelectorAll('.suit-pick-btn').forEach(btn => {
+        btn.addEventListener('click', () => declareHokm(btn.dataset.suit));
+      });
+
+      els.btnNextHand.addEventListener('click', () => {
+        els.handSummaryOverlay.classList.remove('show');
+        startNewHand();
+      });
+
+      els.btnPlayAgain.addEventListener('click', () => {
+        els.matchEndOverlay.classList.remove('show');
+        startGameFromMenu();
+      });
+
+      els.btnMatchToMenu.addEventListener('click', () => {
+        els.matchEndOverlay.classList.remove('show');
+        updateMenuResumeBanner();
+        renderStatsInMenu();
+        els.menuOverlay.classList.add('show');
+      });
+
+      els.btnMenu.addEventListener('click', () => {
+        clearAllTimers();
+        els.hokmPickerLayer.classList.remove('show');
+        els.privacyOverlay.classList.remove('show');
+        els.hakemOverlay.classList.remove('show');
+        if (G && (G.phase === 'PLAYING' || G.phase === 'PICK_HOKM')) {
+          persistMatch();
+        }
+        updateMenuResumeBanner();
+        renderStatsInMenu();
+        els.menuOverlay.classList.add('show');
+      });
+
+      els.btnHideHand.addEventListener('click', () => {
+        if (!G || G.humanCount <= 1) return;
+        G.handHidden = true;
+        G.revealedSeat = null;
+        renderAll();
+        ensureHumanPrivacy(G.viewerSeat, 'Hand hidden — tap when ready to continue.', () => {
+          renderAll();
+        });
+      });
+
+      function updateSoundButton() {
+        els.btnSound.textContent = AudioFX.isMuted() ? '🔇' : '🔊';
+      }
+
+      els.btnSound.addEventListener('click', () => {
+        const nextMuted = !AudioFX.isMuted();
+        AudioFX.setMuted(nextMuted);
+        prefs.muted = nextMuted;
+        saveJSON(STORAGE_KEYS.PREFS, prefs);
+        updateSoundButton();
+        if (!nextMuted) AudioFX.dealSnap();
+      });
+
+      const openRules = () => els.rulesOverlay.classList.add('show');
+      els.btnRules.addEventListener('click', openRules);
+      els.btnMenuRules.addEventListener('click', openRules);
+      els.btnCloseRules.addEventListener('click', () => els.rulesOverlay.classList.remove('show'));
+
+      els.btnResetStats.addEventListener('click', () => {
+        stats = getDefaultStats();
+        saveStats();
+        showToast('Stats Reset', 1000);
+      });
+
+      /* =========================================================
+         INITIALIZE
+      ========================================================= */
+      updateSoundButton();
+      syncMenuSelections();
+      renderStatsInMenu();
+      updateMenuResumeBanner();
+    })();
+  </script>
+</body>
+</html>
